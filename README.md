@@ -93,7 +93,7 @@ borders, where the worker receives stable value on a phone.
 
 ## Stellar tools used
 
-- **Soroban** smart contract (Rust, `soroban-sdk` 23) — the escrow itself
+- **Soroban** smart contract (Rust, `soroban-sdk` 26) — the escrow itself
 - **Stellar Asset Contract (SAC)** interface for the escrowed asset
 - **Freighter** wallet detection/connection in the frontend
 - **Stellar Expert** (testnet) links for transaction verification
