@@ -2,7 +2,7 @@
 
 Status as of 2026-12-08 (build period day 1): **not yet deployed to testnet.**
 
-- Contract source: `contracts/wage-vault/src/lib.rs` (Soroban, soroban-sdk 23)
+- Contract source: `contracts/wage-vault/src/lib.rs` (Soroban, soroban-sdk 26)
 - JS state-machine mirror: verified locally, 7/7 tests pass
   (`node --test "test/*.test.mjs"`)
 - Rust contract tests: run in GitHub Actions CI on every push
