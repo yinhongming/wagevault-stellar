@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WageVault — wages locked before work begins</title>
+<style>
+  :root{--bg:#0b1020;--card:#141b33;--ink:#eef1ff;--mut:#9aa6cc;--acc:#ffd166;--ok:#4ade80;--bad:#f87171;--line:#26305a}
+  *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+  header{padding:28px 20px 8px;max-width:960px;margin:auto}
+  h1{margin:0;font-size:34px}h1 span{color:var(--acc)}
+  .tag{color:var(--mut);margin:8px 0 0;font-size:16px;line-height:1.5}
+  main{max-width:960px;margin:auto;padding:16px 20px 48px;display:grid;gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+  h2{margin:0 0 12px;font-size:18px}
+  label{display:block;color:var(--mut);font-size:13px;margin:10px 0 4px}
+  input,select{width:100%;padding:10px;border-radius:9px;border:1px solid var(--line);background:#0d1430;color:var(--ink);font-size:15px}
+  button{background:var(--acc);color:#1a1400;border:0;border-radius:9px;padding:10px 16px;font-weight:700;cursor:pointer;margin-top:12px}
+  button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+  button.small{padding:6px 10px;margin:4px 4px 0 0;font-size:13px}
+  .row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:160px}
+  .escrow{border:1px solid var(--line);border-radius:11px;padding:12px;margin-top:10px}
+  .st{font-weight:800}.Funded{color:var(--acc)}.Released,.Resolved{color:var(--ok)}.Disputed{color:var(--bad)}.Refunded{color:var(--mut)}
+  .mut{color:var(--mut);font-size:13px}.mono{font-family:ui-monospace,monospace;word-break:break-all}
+  #log{white-space:pre-wrap;font-size:13px;color:var(--mut)}
+  .top{display:flex;justify-content:space-between;align-items:start;gap:12px}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <div>
+      <h1>Wage<span>Vault</span></h1>
+      <p class="tag" id="tagline">An IOU is a promise. WageVault is a contract: the employer locks wages in a Soroban escrow <b>before</b> work begins — the worker can see the money, the employer can't quietly take it back, and payday pays out automatically.</p>
+    </div>
+    <button class="ghost" id="langBtn">中文</button>
+  </div>
+  <p class="mut" id="modeLine">Demo mode: full flow, zero setup, simulated clock. The same state machine runs on-chain in <span class="mono">contracts/wage-vault</span> (Stellar testnet). <button class="ghost small" id="freighterBtn">Detect Freighter wallet</button> <span id="freighterOut"></span></p>
+  <p class="mut"><span id="clockLabel">Demo clock</span>: <b id="clock"></b>
+    <button class="ghost small" data-advance="3600">+1h</button>
+    <button class="ghost small" data-advance="86400">+1d</button>
+    <button class="ghost small" data-advance="604800">+7d</button>
+    <span class="mut" id="balLine"></span></p>
+</header>
+<main>
+  <section class="card">
+    <h2 id="hEmployer">Employer — lock the wages first</h2>
+    <div class="row">
+      <div><label id="lWorker">Worker (name or Stellar address)</label><input id="worker" value="Li Wei (site worker)"></div>
+      <div><label id="lAmount">Amount (XLM, testnet)</label><input id="amount" type="number" value="300" min="1"></div>
+      <div><label id="lDays">Release in (days)</label><input id="days" type="number" value="3" min="0" step="0.01"></div>
+    </div>
+    <label id="lMemo">Memo (hashed on-chain, e.g. job description)</label>
+    <input id="memo" value="March site work, building B">
+    <button id="createBtn">Create &amp; fund escrow</button>
+  </section>
+
+  <section class="card">
+    <h2 id="hBoard">Escrows — worker view &amp; actions</h2>
+    <div id="board"><p class="mut" id="empty">No escrows yet. Create one above — the worker sees it instantly.</p></div>
+  </section>
+
+  <section class="card">
+    <h2 id="hVerify">Public verification</h2>
+    <p class="mut" id="verifyHint">Anyone — a union rep, a family member, a judge — can check an escrow by id. No account needed.</p>
+    <div class="row"><input id="verifyId" type="number" placeholder="Escrow id, e.g. 1"><button id="verifyBtn" style="flex:0">Verify</button></div>
+    <div id="verifyOut"></div>
+  </section>
+
+  <section class="card"><h2 id="hLog">Event log</h2><div id="log"></div></section>
+</main>
+<script type="module">
+import { WageVault } from "./state-machine.mjs";
+const XLM = 10_000_000;
+const vault = new WageVault();
+vault.fund("EMPLOYER", 10_000 * XLM);
+let now = Math.floor(Date.now() / 1000);
+let lang = "en";
+const $ = (id) => document.getElementById(id);
+const fmtT = (s) => new Date(s * 1000).toLocaleString(lang === "zh" ? "zh-CN" : "en-GB");
+const fmtX = (stroops) => (stroops / XLM).toLocaleString() + " XLM";
+async function sha256hex(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function log(msg) { $("log").textContent = `[${fmtT(now)}] ${msg}\n` + $("log").textContent; }
+function render() {
+  $("clock").textContent = fmtT(now);
+  $("balLine").textContent = ` · Employer demo balance: ${fmtX(vault.balanceOf("EMPLOYER"))} · Locked in contract: ${fmtX(vault.balanceOf("CONTRACT"))}`;
+  const list = vault.listAll();
+  $("board").innerHTML = list.length ? "" : `<p class="mut">${$("empty").textContent}</p>`;
+  for (const e of list) {
+    const div = document.createElement("div");
+    div.className = "escrow";
+    div.innerHTML = `<b>#${e.id}</b> · <span class="st ${e.status}">${e.status}</span> · ${fmtX(e.amount)}
+      <div class="mut">Worker: ${e.worker} · Release: ${fmtT(e.releaseTime)}${e.disputedAt ? " · Disputed: " + fmtT(e.disputedAt) : ""}</div>
+      <div class="mut mono">memo_hash: ${e.memoHash.slice(0, 24)}…</div>`;
+    const actions = [];
+    if (e.status === "Funded") actions.push(
+      ["Release to worker (anyone, after release time)", () => vault.release(e.id, now)],
+      ["Dispute as employer", () => vault.dispute(e.id, "EMPLOYER", now)],
+      ["Dispute as worker", () => vault.dispute(e.id, e.worker, now)]);
+    if (e.status === "Disputed") actions.push(
+      ["Resolve: 80% worker / 20% refund (both co-sign)", () => vault.resolve(e.id, Math.floor(e.amount * 0.8), now)],
+      ["Refund after 7-day dispute window", () => vault.refundTimeout(e.id, now)]);
+    for (const [label, fn] of actions) {
+      const b = document.createElement("button");
+      b.className = "ghost small"; b.textContent = label;
+      b.onclick = () => { try { fn(); log(`#${e.id} ${label} ✓`); } catch (err) { log(`#${e.id} rejected: ${err.message}`); } render(); };
+      div.appendChild(b);
+    }
+    $("board").appendChild(div);
+  }
+}
+$("createBtn").onclick = async () => {
+  try {
+    const amount = Math.round(parseFloat($("amount").value) * XLM);
+    const releaseTime = now + Math.round(parseFloat($("days").value) * 86400);
+    const id = vault.createEscrow({
+      employer: "EMPLOYER", worker: $("worker").value.trim() || "WORKER",
+      amount, releaseTime, memoHash: await sha256hex($("memo").value), now,
+    });
+    log(`Escrow #${id} funded: ${fmtX(amount)} locked until ${fmtT(releaseTime)}. Worker can verify it now.`);
+  } catch (err) { log(`Create rejected: ${err.message}`); }
+  render();
+};
+document.querySelectorAll("[data-advance]").forEach((b) =>
+  b.onclick = () => { now += Number(b.dataset.advance); log(`Clock advanced to ${fmtT(now)}`); render(); });
+$("verifyBtn").onclick = () => {
+  try {
+    const e = vault.getEscrow(Number($("verifyId").value));
+    $("verifyOut").innerHTML = `<div class="escrow"><b>#${e.id}</b> <span class="st ${e.status}">${e.status}</span> · ${fmtX(e.amount)} → ${e.worker}<div class="mut">Release ${fmtT(e.releaseTime)} · memo_hash <span class="mono">${e.memoHash}</span></div></div>`;
+  } catch (err) { $("verifyOut").innerHTML = `<p class="mut">${err.message}</p>`; }
+};
+$("freighterBtn").onclick = async () => {
+  const api = window.freighterApi;
+  if (!api) { $("freighterOut").textContent = "— Freighter not detected; demo mode needs no wallet."; return; }
+  try {
+    const { address } = await api.requestAccess();
+    $("freighterOut").textContent = `— connected: ${address}`;
+  } catch { $("freighterOut").textContent = "— Freighter present, access not granted."; }
+};
+const ZH = {
+  tagline: "欠条只是一句承诺，WageVault 是合约：雇主在开工<b>前</b>就把工资锁进 Soroban 托管——工人看得见钱，雇主改不了口，到期自动放款。",
+  hEmployer: "雇主 — 先把工资锁上", hBoard: "工资单 — 工人视角与操作", hVerify: "公开验证", hLog: "事件日志",
+  lWorker: "工人（姓名或 Stellar 地址）", lAmount: "金额（XLM，测试网）", lDays: "几天后放款", lMemo: "备注（链上存哈希，如工作内容）",
+  createBtn: "创建并存入托管", verifyHint: "任何人——工会、家人、评委——输入编号即可核验，无需账号。", clockLabel: "演示时钟",
+};
+$("langBtn").onclick = () => {
+  lang = lang === "en" ? "zh" : "en";
+  $("langBtn").textContent = lang === "en" ? "中文" : "EN";
+  if (lang === "zh") for (const [id, text] of Object.entries(ZH)) $(id).innerHTML = text;
+  else location.reload();
+  render();
+};
+log("Demo ready. Employer funded with 10,000 testnet XLM (simulated).");
+render();
+</script>
+</body>
+</html>
